@@ -52,7 +52,10 @@ def read_store_listing(url: str, fetcher: Fetcher) -> StoreListing:
     """Read the `appstore:developer_url` / `bundle_id` / `store_id` meta tags from a store page."""
     res = fetcher.get(url, max_bytes=3_000_000, accept="text/html, */*")
     if not res.ok:
-        return StoreListing(url, error=res.fetch.error or f"HTTP {res.fetch.status}")
+        why = res.fetch.error or f"HTTP {res.fetch.status}"
+        if res.fetch.status == 404:
+            why = f"the store has no listing at {url} (HTTP 404); check the bundle or app ID"
+        return StoreListing(url, error=why)
     p = _MetaParser()
     try:
         p.feed(res.body.decode("utf-8", "replace"))
