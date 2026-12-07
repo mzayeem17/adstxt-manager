@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import threading
 import time
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from adstxt_manager.domains import is_domain
 from adstxt_manager.fetch import SELLERS_MAX, Fetcher
 from adstxt_manager.models import Seller, SellersInfo
 
@@ -46,7 +48,13 @@ class Sellers:
         return self.locations.get(exchange.lower(), f"https://{exchange.lower()}/sellers.json")
 
     def get(self, exchange: str) -> tuple[SellersInfo, dict[str, Seller]]:
-        ex = exchange.lower()
+        ex = exchange.strip().lower()
+        if ex not in self.locations and not is_domain(ex):
+            # The name comes from a file someone else wrote. Anything that is not a plain host name
+            # (a path, a port, "user@host") must not turn into a URL or a cache file name.
+            return SellersInfo(
+                exchange=exchange, url="", status="invalid", error="Not a domain name; sellers.json not fetched."
+            ), {}
         with self._guard:
             lock = self._locks.setdefault(ex, threading.Lock())
         with lock:
@@ -65,8 +73,9 @@ class Sellers:
     def _cache_file(self, exchange: str) -> Path | None:
         if self.cache_dir is None:
             return None
-        digest = hashlib.sha1(self.url_for(exchange).encode()).hexdigest()[:10]
-        return self.cache_dir / "sellers" / f"{exchange}-{digest}.json"
+        digest = hashlib.sha256(self.url_for(exchange).encode()).hexdigest()[:16]
+        name = re.sub(r"[^a-z0-9-]+", "_", exchange.lower()).strip("_")[:80] or "exchange"
+        return self.cache_dir / "sellers" / f"{name}-{digest}.json"
 
     def _load(self, exchange: str) -> tuple[SellersInfo, dict[str, Seller]]:
         path = self._cache_file(exchange)

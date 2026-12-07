@@ -53,7 +53,9 @@ def read_required(text: str) -> list[Required]:
 
 
 def _slug(target: str) -> str:
-    return re.sub(r"[^a-z0-9._-]+", "_", target.lower()).strip("_")[:120] or "target"
+    # No dots at either end and no "..": the name must stay one folder inside the store.
+    slug = re.sub(r"\.{2,}", "_", re.sub(r"[^a-z0-9._-]+", "_", target.lower())).strip("._")
+    return slug[:120] or "target"
 
 
 def _present(req: Required, records: list[Record]) -> bool:
