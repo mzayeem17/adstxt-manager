@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 from mcp.server.mcpserver import MCPServer
@@ -13,6 +14,8 @@ from adstxt_manager.bulk import check_many, row, summary
 from adstxt_manager.check import Context, check, default_cache_dir
 from adstxt_manager.cleanup import read_usage, suggest_cleanup
 from adstxt_manager.diff import diff
+from adstxt_manager.fetch import ADS_TXT_MAX
+from adstxt_manager.localfiles import looks_like_path, refusal
 from adstxt_manager.parse import parse_ads_txt
 
 CREDIT = "OpenAds by Zayeem — https://github.com/mzayeem17"
@@ -35,6 +38,14 @@ ads.txt / app-ads.txt manager (ads.txt 1.1, app-ads.txt, sellers.json 1.0).
 _READ_ONLY = ToolAnnotations(read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=True)
 
 
+def _file_refusal(target: str) -> str | None:
+    """A model may point a target at a local file; only ads.txt-like files are read (see localfiles)."""
+    if not looks_like_path(target):
+        return None
+    why = refusal(Path(target), (".txt",), max_bytes=ADS_TXT_MAX)
+    return f"Refused to read {why}." if why else None
+
+
 def _ctx(demo: bool) -> Context:
     return Context.create(demo=demo, cache_dir=default_cache_dir())
 
@@ -50,6 +61,9 @@ def check_ads_txt(
     app: look for app-ads.txt. sellers: cross-check sellers.json. show_lines: include every line's result.
     One target returns the full report; several return a summary plus one row per target.
     """
+    for t in targets:
+        if why := _file_refusal(t):
+            return {"verdict": why}
     demo = all(t.strip().startswith("demo:") for t in targets)
     ctx = _ctx(demo)
     try:
@@ -74,6 +88,8 @@ def suggest_ads_txt_cleanup(target: str, usage_csv: str | None = None) -> dict[s
     """Suggest removals and fixes for a target's ads.txt: duplicates, typos, malformed lines, seller-type
     mismatches, unknown seller IDs, dead exchanges, and (with usage_csv: domain,account_id,impressions) unused
     resellers. Returns the suggestions and a cleaned file; nothing is published."""
+    if why := _file_refusal(target):
+        return {"verdict": why, "suggestions": []}
     ctx = _ctx(target.strip().startswith("demo:"))
     try:
         r = check(target, ctx=ctx)

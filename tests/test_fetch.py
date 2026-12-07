@@ -1,7 +1,10 @@
+from pathlib import Path
+
 import httpx
 import pytest
 
-from adstxt_manager.fetch import Fetcher, _internal_host
+from adstxt_manager.fetch import Fetcher
+from adstxt_manager.netguard import blocked_reason
 from tests.conftest import TEXT, make_client
 
 BODY = (200, TEXT, "ssp.example, 1, DIRECT\n")
@@ -101,13 +104,13 @@ def test_non_http_scheme_refused() -> None:
     ],
 )
 def test_ssrf_guard(url: str) -> None:
-    assert _internal_host(url)
+    assert blocked_reason(url, resolve=None)
     assert "Refused" in (fetcher({}).get(url).fetch.error or "")
 
 
 def test_ssrf_guard_allows_public_and_override() -> None:
-    assert not _internal_host("https://example.com/x")
-    assert not _internal_host("https://93.184.216.34/x")
+    assert blocked_reason("https://example.com/x", resolve=None) is None
+    assert blocked_reason("https://93.184.216.34/x", resolve=None) is None
     f = fetcher({"http://127.0.0.1/ads.txt": BODY}, allow_private=True)
     assert f.get("http://127.0.0.1/ads.txt").ok
 
@@ -137,3 +140,78 @@ def test_close_only_owned_client() -> None:
     own = Fetcher()
     own.close()
     assert own.client.is_closed
+
+
+def test_name_resolving_to_private_address_is_refused() -> None:
+    client = httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(200, text="secret")))
+    res = Fetcher(client, resolve=lambda host: ["10.0.0.7"]).get("https://rebind.example/ads.txt")
+    assert "10.0.0.7" in (res.fetch.error or "") and res.body == b""
+
+
+def test_redirect_to_private_address_is_refused() -> None:
+    seen: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(str(request.url))
+        return httpx.Response(302, headers={"location": "http://169.254.169.254/latest/meta-data/"})
+
+    res = Fetcher(httpx.Client(transport=httpx.MockTransport(handler))).get("https://pub.example/ads.txt")
+    assert "Refused" in (res.fetch.error or "") and seen == ["https://pub.example/ads.txt"]
+
+
+class _Stream:
+    def get_extra_info(self, name: str) -> tuple[str, int]:
+        return ("192.168.1.20", 80)
+
+
+def test_connected_address_is_checked(monkeypatch: pytest.MonkeyPatch) -> None:
+    for var in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"):
+        monkeypatch.delenv(var, raising=False)
+    handler = lambda r: httpx.Response(200, text="secret", extensions={"network_stream": _Stream()})  # noqa: E731
+    res = Fetcher(httpx.Client(transport=httpx.MockTransport(handler))).get("https://rebind.example/ads.txt")
+    assert "192.168.1.20" in (res.fetch.error or "") and res.body == b""
+
+
+def test_slow_file_is_cut_off() -> None:
+    client = httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(200, text="x")))
+    res = Fetcher(client, max_seconds=-1).get("https://slow.example/ads.txt")
+    assert res.timed_out and "stopped reading" in (res.fetch.error or "")
+
+
+@pytest.mark.parametrize(
+    "exchange",
+    ["evil.example/../../../escaped", "user@evil.example", "evil.example:8080", "../../etc", "localhost", ""],
+)
+def test_exchange_that_is_not_a_domain_is_never_fetched_or_cached(exchange: str, tmp_path: Path) -> None:
+    from adstxt_manager.sellers import Sellers
+
+    seen: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(str(request.url))
+        return httpx.Response(200, json={"sellers": []})
+
+    cache = tmp_path / "cache"
+    sellers = Sellers(Fetcher(httpx.Client(transport=httpx.MockTransport(handler))), cache_dir=cache)
+    info, index = sellers.get(exchange)
+    assert info.status == "invalid" and index == {} and seen == []
+    assert not list(tmp_path.rglob("*.json"))
+
+
+def test_cache_file_stays_in_the_cache_folder(tmp_path: Path) -> None:
+    from adstxt_manager.sellers import Sellers
+
+    handler = lambda r: httpx.Response(200, json={"sellers": [{"seller_id": "1", "seller_type": "PUBLISHER"}]})  # noqa: E731
+    cache = tmp_path / "cache"
+    sellers = Sellers(Fetcher(httpx.Client(transport=httpx.MockTransport(handler))), cache_dir=cache)
+    assert sellers.get("exchange.example")[0].status == "ok"
+    files = list(tmp_path.rglob("*.json"))
+    assert len(files) == 1 and files[0].parent == cache / "sellers"
+
+
+@pytest.mark.parametrize("target", ["..", "../../x", "./.", "a/../../b", "..%2f..", "ok.example"])
+def test_snapshot_folder_name_cannot_climb(target: str) -> None:
+    from adstxt_manager.monitor import _slug
+
+    slug = _slug(target)
+    assert slug and ".." not in slug and "/" not in slug and not slug.startswith(".")
