@@ -21,7 +21,9 @@ def render_report(r: Report, *, show_info: bool = True, show_lines: bool = False
             )
         )
     if r.variables:
-        out.append("Variables: " + "; ".join(f"{k}={', '.join(v)}" for k, v in r.variables.items()))
+        # A value can hold a comma itself (MANAGERDOMAIN=acme.example, CA), so values are split by " | ".
+        variables = (f"{k}={' | '.join(dict.fromkeys(v))}" for k, v in r.variables.items())
+        out.append("Variables: " + "; ".join(variables))
     if r.sellers:
         out.append("")
         out.append("sellers.json:")

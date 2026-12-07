@@ -32,3 +32,9 @@ def test_listing_errors() -> None:
     fx = f({"https://s.example/a": (200, "text/html", "<html></html>"), "https://s.example/b": (500, "text/html", "")})
     assert "developer_url" in (read_store_listing("https://s.example/a", fx).error or "")
     assert read_store_listing("https://s.example/b", fx).error == "HTTP 500"
+
+
+def test_missing_store_listing_says_what_to_check() -> None:
+    fx = f({"https://s.example/gone": (404, "text/html", "nope")})
+    error = read_store_listing("https://s.example/gone", fx).error or ""
+    assert "no listing" in error and "bundle or app ID" in error
