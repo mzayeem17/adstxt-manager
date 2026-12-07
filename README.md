@@ -1,16 +1,39 @@
 # adstxt-manager
 
 [![CI](https://github.com/mzayeem17/adstxt-manager/actions/workflows/ci.yml/badge.svg)](https://github.com/mzayeem17/adstxt-manager/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)
+![MCP server](https://img.shields.io/badge/MCP-server-teal.svg)
 
-**Check, monitor, clean up and build ads.txt and app-ads.txt files, and check every line against the exchange's sellers.json.**
-
-`adstxt-manager` validates each line against ads.txt 1.1. It then looks up every seller ID in the exchange's sellers.json and checks that DIRECT or RESELLER matches PUBLISHER or INTERMEDIARY. It can check hundreds of domains or apps in one run, alert you when a partner's line disappears, suggest what to remove or fix, and generate a correct file from a partner list. Every result starts with a verdict, followed by the line-by-line evidence.
-
-You can use it as a CLI, as a Python library, or as an MCP server for Claude.
-
-Part of **OpenAds by Zayeem**, a set of open-source tools for AdOps, yield and ad troubleshooting.
+**Check, monitor, clean up and build ads.txt and app-ads.txt files, with every line verified against the exchange's sellers.json. An open-source ads.txt validator for the command line, Python and Claude (MCP).**
 
 ![adstxt-manager on the acme-news demo](docs/demo.svg)
+
+Part of **OpenAds by Zayeem**, open-source tools for ad ops, yield and ad troubleshooting: [OpenAds GAM](https://github.com/mzayeem17/openads-gam) · [OpenAds SpringServe](https://github.com/mzayeem17/openads-springserve) · [OpenAds Buy Side](https://github.com/mzayeem17/openads-buyside) · [vast-inspector](https://github.com/mzayeem17/vast-inspector) · [adstxt-manager](https://github.com/mzayeem17/adstxt-manager) · [schain-validator](https://github.com/mzayeem17/schain-validator) · [ad-debugger-extension](https://github.com/mzayeem17/ad-debugger-extension) · [inapp-ad-debugger](https://github.com/mzayeem17/inapp-ad-debugger) · [creative-safety-scanner](https://github.com/mzayeem17/creative-safety-scanner)
+
+> v0.1.2 · Demo mode needs no credentials and no network
+
+## Why this exists
+
+An ads.txt file is a small text file that decides whether buyers will bid on your inventory. One wrong seller ID, a line marked DIRECT that should be RESELLER, or a partner line that someone deleted, and that demand stops quietly. Nobody is told. The files also grow for years: lines for partners long gone, resellers nobody uses, duplicates.
+
+`adstxt-manager` reads the file the way a buyer's crawler does. It validates each line against ads.txt 1.1, looks up every seller ID in the exchange's sellers.json, and checks that DIRECT or RESELLER matches what the exchange says. Every result starts with a verdict, followed by the line-by-line evidence.
+
+## What it answers
+
+- **"Is my ads.txt correct?"** Every line checked for format and against sellers.json, with the errors a buyer would act on.
+- **"Did a partner's line disappear?"** Monitoring that compares each run with the last and alerts, to Slack if you like, when a required line goes missing.
+- **"What can I safely remove?"** Duplicates, broken lines, dead exchanges and unused resellers, with only provable problems marked for removal.
+- **"Can you build the file for me?"** A clean file from a partner list, grouped and de-duplicated.
+- **"Are all my sites and apps fine?"** Hundreds of domains or apps in one run, including app-ads.txt found through the store listing.
+
+## Who it is for
+
+- **Publisher ad ops** who own the ads.txt and app-ads.txt files.
+- **Networks and sales houses** managing files across many sites.
+- **Buyers and SSP teams** checking whether a seller is authorised.
+
+It runs three ways: as a command-line tool, as a Python library, and as an MCP server so you can ask Claude.
 
 ## 60-second quick start (demo mode: no credentials, no network)
 
@@ -126,8 +149,6 @@ uv run pytest -m live         # opt-in: real fetches + Google's public sellers.j
 uv run ruff check . && uv run ruff format --check . && uv run mypy src
 ```
 
-[research-notes.md](research-notes.md) lists the specs and versions this tool is built against.
-
 ## Limitations
 
 - sellers.json is fetched from `https://<exchange>/sellers.json`, plus a few known exceptions (for example google.com). If an exchange hosts it somewhere else, pass `--sellers-url exchange.com=https://...`.
@@ -136,6 +157,10 @@ uv run ruff check . && uv run ruff format --check . && uv run mypy src
 - The DIRECT-domain check is a judgement call. Sales houses and multi-brand groups often run accounts under another domain, so declare them with OWNERDOMAIN or MANAGERDOMAIN.
 - Store pages only work when the store publishes the `appstore:*` meta tags. Otherwise, use `app:<developer URL>`.
 - Some hosts block datacenter IPs or unknown user agents. If a fetch fails, check whether the file loads in a browser before you conclude it is missing.
+
+## Feedback
+
+If a file is judged wrongly or a check you need is missing, please [open an issue](https://github.com/mzayeem17/adstxt-manager/issues). A star helps other ad ops teams find the project.
 
 ## License
 
