@@ -37,20 +37,19 @@ It runs three ways: as a command-line tool, as a Python library, and as an MCP s
 
 ## 60-second quick start (demo mode: no credentials, no network)
 
+It is on [PyPI](https://pypi.org/project/adstxt-manager/), so there is nothing to clone. `uvx` comes with [uv](https://docs.astral.sh/uv/) and runs the tool in its own environment. If you prefer pip: `pip install adstxt-manager`, then run the same commands without `uvx`.
+
 ```bash
-git clone https://github.com/mzayeem17/adstxt-manager.git
-cd adstxt-manager
-uv sync
-uv run adstxt-manager check demo:acme-news.example --lines
-uv run adstxt-manager bulk --demo            # every demo site and app at once
-uv run adstxt-manager demo                   # list the demo targets
+uvx adstxt-manager check demo:acme-news.example --lines
+uvx adstxt-manager bulk --demo            # every demo site and app at once
+uvx adstxt-manager demo                   # list the demo targets
 ```
 
 Demo mode serves synthetic files from fictional `*.example` publishers and exchanges. To check a real site:
 
 ```bash
-uv run adstxt-manager check yoursite.com
-uv run adstxt-manager check app:https://developer.yourgame.com --lines
+uvx adstxt-manager check yoursite.com
+uvx adstxt-manager check app:https://developer.yourgame.com --lines
 ```
 
 ## Features
@@ -116,7 +115,7 @@ The server has four read-only tools: `check_ads_txt` (one or many targets), `dif
 Claude Code:
 
 ```bash
-claude mcp add adstxt-manager -- uv run --directory /path/to/adstxt-manager adstxt-manager serve
+claude mcp add adstxt-manager -- uvx adstxt-manager serve
 ```
 
 Claude Desktop (`claude_desktop_config.json`):
@@ -124,10 +123,7 @@ Claude Desktop (`claude_desktop_config.json`):
 ```json
 {
   "mcpServers": {
-    "adstxt-manager": {
-      "command": "uv",
-      "args": ["run", "--directory", "/path/to/adstxt-manager", "adstxt-manager", "serve"]
-    }
+    "adstxt-manager": { "command": "uvx", "args": ["adstxt-manager", "serve"] }
   }
 }
 ```
@@ -136,7 +132,7 @@ Then ask: *"Check demo:acme-news.example and tell me which lines to fix first"* 
 
 ## Configuration
 
-No credentials are needed. To configure the optional settings, copy `.env.example` to `.env` (git-ignored):
+No credentials are needed. To configure the optional settings, set them in your shell, or put them in a `.env` file (template: [`.env.example`](.env.example)) and run `uvx --env-file .env adstxt-manager ...`:
 
 - `ADSTXT_WEBHOOK_URL`: where `monitor` posts alerts.
 - `ADSTXT_CACHE_DIR`: the sellers.json cache folder. Defaults to `~/.cache/adstxt-manager`.
@@ -144,6 +140,9 @@ No credentials are needed. To configure the optional settings, copy `.env.exampl
 ## Development
 
 ```bash
+git clone https://github.com/mzayeem17/adstxt-manager.git
+cd adstxt-manager
+uv sync
 uv run pytest                 # unit tests, no network
 uv run pytest -m live         # opt-in: real fetches + Google's public sellers.json (ADSTXT_LIVE_DOMAIN=site.com to check a real file)
 uv run ruff check . && uv run ruff format --check . && uv run mypy src
