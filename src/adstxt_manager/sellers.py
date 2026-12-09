@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from adstxt_manager.domains import is_domain
-from adstxt_manager.fetch import SELLERS_MAX, Fetcher
+from adstxt_manager.fetch import BLOCKED_STATUSES, SELLERS_MAX, Fetcher
 from adstxt_manager.models import Seller, SellersInfo
 
 DEFAULT_TTL = 7 * 24 * 3600
@@ -98,7 +98,9 @@ class Sellers:
     def _fetch(self, exchange: str) -> tuple[SellersInfo, dict[str, Seller]]:
         url = self.url_for(exchange)
         now = datetime.now(UTC).isoformat(timespec="seconds")
-        res = self.fetcher.get(url, max_bytes=SELLERS_MAX, accept="application/json, */*")
+        # Lenient on a second redirect inside the same third-party domain: a buyer still needs the
+        # lines checked, and the spec breach is reported in `note`.
+        res = self.fetcher.get(url, max_bytes=SELLERS_MAX, accept="application/json, */*", strict_redirects=False)
         if res.fetch.status == 404:
             return SellersInfo(
                 exchange=exchange, url=url, status="missing", error="404: no sellers.json", fetched_at=now
@@ -106,8 +108,12 @@ class Sellers:
         if not res.ok:
             status = "unreachable" if (res.unreachable or res.timed_out or res.fetch.status is None) else "missing"
             err = res.fetch.error or f"HTTP {res.fetch.status}"
+            if res.fetch.error is None and res.fetch.status in BLOCKED_STATUSES:
+                err += ": the server refused this tool, so the file may exist"
             return SellersInfo(exchange=exchange, url=url, status=status, error=err, fetched_at=now), {}
-        return parse_sellers_json(exchange, url, res.body, fetched_at=now)
+        info, index = parse_sellers_json(exchange, url, res.body, fetched_at=now)
+        info.note = res.redirect_note
+        return info, index
 
 
 def parse_sellers_json(

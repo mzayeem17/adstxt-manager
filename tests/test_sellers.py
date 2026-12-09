@@ -100,3 +100,23 @@ def test_disk_cache(tmp_path: Path) -> None:
         f.write_text("{bad", encoding="utf-8")
     assert sellers(routes, cache_dir=tmp_path).get("ssp.example")[0].status == "ok"
     assert calls["n"] == 3
+
+
+def test_second_redirect_on_the_same_third_party_is_read_and_noted() -> None:
+    s = sellers(
+        {
+            "https://old.example/sellers.json": (301, "https://www.new.example/sellers.json"),
+            "https://www.new.example/sellers.json": (301, "https://new.example/sellers.json"),
+            "https://new.example/sellers.json": (200, "application/json", SJ),
+        }
+    )
+    info, index = s.get("old.example")
+    assert info.status == "ok" and "1" in index
+    assert "Followed anyway" in (info.note or "")
+
+
+def test_refused_client_is_not_reported_as_plainly_missing() -> None:
+    s = sellers({"https://blocked.example/sellers.json": (403, "text/html", "no")})
+    info, _ = s.get("blocked.example")
+    assert info.status == "missing"
+    assert "refused this tool" in (info.error or "")

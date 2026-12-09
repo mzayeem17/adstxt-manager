@@ -18,6 +18,8 @@ DEFAULT_TIMEOUT = 10.0
 ADS_TXT_MAX = 5_000_000
 SELLERS_MAX = 300_000_000
 MAX_REDIRECTS = 10
+# Answers that mean "not for you", not "not here": often a bot filter that lets known crawlers through.
+BLOCKED_STATUSES = (401, 403, 405, 406, 429)
 MAX_SECONDS = 120.0  # for one file, however slowly it arrives (sellers.json files can be large)
 DEFAULT_UA = f"adstxt-manager/{__version__} (+https://github.com/mzayeem17/adstxt-manager)"
 
@@ -29,6 +31,7 @@ class Result:
     timed_out: bool = False
     unreachable: bool = False
     headers: dict[str, str] = field(default_factory=dict)
+    redirect_note: str | None = None  # set when a redirect broke the spec's rule but was followed anyway
 
     @property
     def ok(self) -> bool:
@@ -64,13 +67,26 @@ class Fetcher:
         if self._own:
             self.client.close()
 
-    def get(self, url: str, *, max_bytes: int = ADS_TXT_MAX, accept: str = "text/plain, */*") -> Result:
-        """Fetch `url`, following redirects the way the spec allows and recording each hop."""
+    def get(
+        self,
+        url: str,
+        *,
+        max_bytes: int = ADS_TXT_MAX,
+        accept: str = "text/plain, */*",
+        strict_redirects: bool = True,
+    ) -> Result:
+        """Fetch `url`, following redirects the way the spec allows and recording each hop.
+
+        With `strict_redirects=False`, a second redirect that stays inside the third party's own root
+        domain (www.host.other → host.other) is followed and reported in `redirect_note`. A redirect on
+        to yet another root domain is always an error.
+        """
         start = self.clock()
         began = time.monotonic()
         info = Fetch(url=url)
         origin_root = root_domain(hostname(url))
-        outside_hops = 0
+        outside_root: str | None = None
+        note: str | None = None
         current = url
         for _ in range(MAX_REDIRECTS + 1):
             if not current.lower().startswith(("http://", "https://")):
@@ -90,16 +106,16 @@ class Fetcher:
                     if resp.status_code in (301, 302, 303, 307, 308) and "location" in resp.headers:
                         nxt = urljoin(current, resp.headers["location"])
                         info.redirects.append(nxt)
-                        if outside_hops:
-                            return self._fail(
-                                info,
-                                start,
+                        if outside_root is not None:
+                            again = (
                                 "Redirected again after leaving the root domain "
-                                f"({hostname(current)} → {hostname(nxt)}); the spec treats this as an error.",
-                                status=resp.status_code,
+                                f"({hostname(current)} → {hostname(nxt)}); the spec treats this as an error."
                             )
-                        if not is_under(hostname(nxt), origin_root):
-                            outside_hops += 1
+                            if strict_redirects or not is_under(hostname(nxt), outside_root):
+                                return self._fail(info, start, again, status=resp.status_code)
+                            note = again + " Followed anyway, because it stays on the same third-party domain."
+                        elif not is_under(hostname(nxt), origin_root):
+                            outside_root = root_domain(hostname(nxt))
                         current = nxt
                         continue
                     chunks: list[bytes] = []
@@ -130,7 +146,7 @@ class Fetcher:
                     info.etag = resp.headers.get("etag")
                     info.bytes = size
                     info.ms = self._ms(start)
-                    return Result(info, b"".join(chunks), headers=dict(resp.headers))
+                    return Result(info, b"".join(chunks), headers=dict(resp.headers), redirect_note=note)
             except httpx.TimeoutException:
                 res = self._fail(info, start, "Timed out.")
                 res.timed_out = True

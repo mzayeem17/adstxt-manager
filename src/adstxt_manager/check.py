@@ -13,7 +13,7 @@ import httpx
 from adstxt_manager.apps import is_store_url, read_store_listing
 from adstxt_manager.crosscheck import crosscheck
 from adstxt_manager.domains import app_ads_hosts, hostname, is_domain, root_domain
-from adstxt_manager.fetch import DEFAULT_TIMEOUT, Fetcher, Result
+from adstxt_manager.fetch import BLOCKED_STATUSES, DEFAULT_TIMEOUT, Fetcher, Result
 from adstxt_manager.models import SEVERITY_ORDER, AdsTxt, Fetch, Finding, Kind, LineCheck, Report, SellersInfo
 from adstxt_manager.parse import parse_ads_txt
 from adstxt_manager.sellers import Sellers
@@ -238,10 +238,11 @@ def _from_result(
             f"skip inventory without an {name}.",
             f"Publish /{name} at the root of {host}.",
         )
-    if f.status in (401, 403):
+    if f.status in BLOCKED_STATUSES:
         return broken(
             "restricted",
-            f"{name} is restricted (HTTP {f.status}); crawlers cannot read it.",
+            f"{name} is restricted: {host} refused this tool (HTTP {f.status}). A buyer's crawler may be "
+            "refused too, or a bot filter may let known crawlers through; this check cannot tell which.",
             "Allow anonymous GET for this path, including from crawler user agents and data-centre IPs.",
         )
     if f.status is None or not 200 <= f.status < 300:
