@@ -125,6 +125,7 @@ class SellersInfo(BaseModel):
     url: str
     status: Literal["ok", "missing", "unreachable", "invalid"]
     error: str | None = None
+    note: str | None = Field(default=None, description="A spec breach that did not stop the file being read")
     version: str | None = None
     sellers: int = 0
     identifiers: list[dict[str, str]] = Field(default_factory=list)

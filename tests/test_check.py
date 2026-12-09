@@ -123,7 +123,9 @@ def test_status_handling(web) -> None:  # type: ignore[no-untyped-def]
         },
         cache_dir=None,
     )
-    assert "restricted" in codes(check("r.example", ctx=ctx, sellers=False).findings)
+    blocked = check("r.example", ctx=ctx, sellers=False)
+    assert "restricted" in codes(blocked.findings)
+    assert "cannot tell which" in blocked.verdict
     assert "http-error" in codes(check("e.example", ctx=ctx, sellers=False).findings)
     assert "wrong-content-type" in codes(check("ct.example", ctx=ctx, sellers=False).findings)
     assert "unreachable" in codes(check("dead.example", ctx=ctx, sellers=False).findings)

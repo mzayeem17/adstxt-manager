@@ -50,6 +50,36 @@ def test_second_hop_outside_refused() -> None:
     assert "leaving the root domain" in (res.fetch.error or "")
 
 
+# sellers.json is fetched leniently: a second redirect is followed only inside the same third-party domain.
+def test_lenient_follows_second_hop_on_same_third_party() -> None:
+    routes = {
+        "https://a.example/sellers.json": (301, "https://www.host.other/sellers.json"),
+        "https://www.host.other/sellers.json": (301, "https://host.other/sellers.json"),
+        "https://host.other/sellers.json": BODY,
+    }
+    res = fetcher(routes).get("https://a.example/sellers.json", strict_redirects=False)
+    assert res.ok
+    assert res.fetch.final_url == "https://host.other/sellers.json"
+    assert "Followed anyway" in (res.redirect_note or "")
+    assert not fetcher(routes).get("https://a.example/sellers.json").ok
+
+
+def test_lenient_still_refuses_a_third_domain() -> None:
+    routes = {
+        "https://a.example/sellers.json": (301, "https://host.other/sellers.json"),
+        "https://host.other/sellers.json": (301, "https://third.example/sellers.json"),
+        "https://third.example/sellers.json": BODY,
+    }
+    res = fetcher(routes).get("https://a.example/sellers.json", strict_redirects=False)
+    assert not res.ok
+    assert "leaving the root domain" in (res.fetch.error or "")
+
+
+def test_no_note_when_redirects_follow_the_spec() -> None:
+    routes = {"https://a.example/ads.txt": (301, "https://host.other/a.txt"), "https://host.other/a.txt": BODY}
+    assert fetcher(routes).get("https://a.example/ads.txt", strict_redirects=False).redirect_note is None
+
+
 def test_relative_redirect() -> None:
     routes = {"https://a.example/ads.txt": (301, "/files/ads.txt"), "https://a.example/files/ads.txt": BODY}
     assert fetcher(routes).get("https://a.example/ads.txt").ok
